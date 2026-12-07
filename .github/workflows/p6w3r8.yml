@@ -34,7 +34,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ~/.cache/pip
-          key: p1
+          key: p2
       - run: python3 runner.py run
         env:
           H9C3RL: ${{ secrets.H9C3RL }}
@@ -45,4 +45,4 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ~/.cache/pip
-          key: p1
+          key: p2
