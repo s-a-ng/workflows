@@ -7,7 +7,7 @@ on:
       a1:
         required: true
         type: choice
-        options: [evomi, home]
+        options: [evomi, premium, home]
       a2:
         required: true
         type: choice
@@ -33,12 +33,13 @@ jobs:
       X_HOME_AUTH: ${{ secrets.X1_HOME_AUTH }}
       X_PEER: ${{ secrets.X1_PEER }}
       X_EVOMI_PROXY: ${{ secrets.X1_EVOMI_PROXY }}
+      X_PREMIUM_PROXY: ${{ secrets.X1_PREMIUM_PROXY }}
     steps:
       - name: mask
         run: |
           python3 - <<'PY'
           import os, re
-          for key, floor in (("X_LOGIN", 3), ("X_KIT_URL", 8), ("X_HOME_AUTH", 8), ("X_PEER", 7), ("X_EVOMI_PROXY", 4)):
+          for key, floor in (("X_LOGIN", 3), ("X_KIT_URL", 8), ("X_HOME_AUTH", 8), ("X_PEER", 7), ("X_EVOMI_PROXY", 4), ("X_PREMIUM_PROXY", 4)):
               for piece in re.split(r"[:/@]", os.environ[key]):
                   if len(piece) >= floor and "evomi.com" not in piece:
                       print("::add-mask::" + piece)
@@ -92,5 +93,6 @@ jobs:
           export LOGIN="$X_LOGIN" DEVICE="$X_DEVICE"
           export HOME_PROXY="http://${X_HOME_AUTH}@127.0.0.1:18080"
           export EVOMI_PROXY="$X_EVOMI_PROXY"
+          [ "$ROUTE" = premium ] && { export EVOMI_PROXY="$X_PREMIUM_PROXY" ROUTE=evomi; }
           export EVOMI_CA="$X_EVOMI_CA"
           xvfb-run -a -s "-screen 0 1920x1080x24" /venv/bin/python /kit/h8.py 2>&1 | /venv/bin/python /kit/filter.py
