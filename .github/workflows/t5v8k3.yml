@@ -21,29 +21,45 @@ jobs:
     runs-on: ubuntu-24.04
     container: mcr.microsoft.com/playwright/python@sha256:f48dffadeef431c469ddb4d3325abaa084a855cc2ef7c89c9c44537acca23a2b
     timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
     env:
       HOME: /root
       X_LOGIN: ${{ secrets.X1_LOGIN }}
       X_DEVICE: ${{ secrets.X1_DEVICE }}
       X_KIT_URL: ${{ secrets.X1_KIT_URL }}
       X_KIT_SHA: ${{ secrets.X1_KIT_SHA }}
-      X_WS_URL: ${{ secrets.X1_WS_URL }}
       X_HOME_AUTH: ${{ secrets.X1_HOME_AUTH }}
+      X_PEER: ${{ secrets.X1_PEER }}
       X_EVOMI_PROXY: ${{ secrets.X1_EVOMI_PROXY }}
     steps:
       - name: mask
         run: |
           python3 - <<'PY'
           import os, re
-          for key, floor in (("X_LOGIN", 3), ("X_KIT_URL", 8), ("X_WS_URL", 8), ("X_HOME_AUTH", 8), ("X_EVOMI_PROXY", 4)):
+          for key, floor in (("X_LOGIN", 3), ("X_KIT_URL", 8), ("X_HOME_AUTH", 8), ("X_PEER", 7), ("X_EVOMI_PROXY", 4)):
               for piece in re.split(r"[:/@]", os.environ[key]):
                   if len(piece) >= floor and "evomi.com" not in piece:
                       print("::add-mask::" + piece)
           PY
-      - run: apt-get update -qq && apt-get install -y -qq --no-install-recommends python3-venv curl unzip
+      - run: apt-get update -qq && apt-get install -y -qq --no-install-recommends python3-venv curl unzip socat
+      - name: net
+        env:
+          TS_AUTHKEY: ${{ secrets.TS_AUTHKEY }}
+        run: |
+          mkdir /ts && curl -fsSL https://pkgs.tailscale.com/stable/tailscale_latest_amd64.tgz | tar -xz -C /ts --strip-components=1
+          (setsid nohup /ts/tailscaled --tun=userspace-networking --state=mem: --socket=/ts/s.sock > /ts/d.log 2>&1 &)
+          sleep 3
+          /ts/tailscale --socket=/ts/s.sock up --authkey="$TS_AUTHKEY" --hostname="ci-$GITHUB_RUN_ID" --timeout=60s > /dev/null 2>&1 || { echo "tailnet join failed"; exit 1; }
+          for port in 18080 18081; do
+            (setsid nohup socat TCP-LISTEN:$port,fork,reuseaddr,bind=127.0.0.1 EXEC:"/ts/tailscale --socket=/ts/s.sock nc $X_PEER $port" > /dev/null 2>&1 &)
+          done
+          sleep 1
+          echo "tailnet up"
       - name: kit
         run: |
-          curl -fsSL "$X_KIT_URL" | base64 -d > /tmp/kit.tgz
+          curl -fsSL "$X_KIT_URL" -o /tmp/kit.tgz
           echo "$X_KIT_SHA  /tmp/kit.tgz" | sha256sum -c - > /dev/null
           mkdir /kit && tar -xzf /tmp/kit.tgz -C /kit
           python3 -m venv /venv
@@ -55,11 +71,6 @@ jobs:
           unzip -q /tmp/cfx.zip -d /cfx
           find /cfx -name camoufox-bin -print -quit > /tmp/cfx.path
           test -x "$(cat /tmp/cfx.path)"
-      - name: tunnel
-        if: inputs.a1 == 'home'
-        run: |
-          (WS_URL="$X_WS_URL" setsid nohup /venv/bin/python /kit/ws_client.py 18080 > /tmp/ws.log 2>&1 &)
-          sleep 2
       - name: login
         env:
           ROUTE: ${{ inputs.a1 }}
@@ -67,6 +78,7 @@ jobs:
           X_EVOMI_CA: ${{ secrets.X1_EVOMI_CA }}
           PYTHONUNBUFFERED: "1"
         run: |
+          set -o pipefail
           export CAMOUFOX_EXECUTABLE_PATH="$(cat /tmp/cfx.path)"
           export LOGIN="$X_LOGIN" DEVICE="$X_DEVICE"
           export HOME_PROXY="http://${X_HOME_AUTH}@127.0.0.1:18080"
