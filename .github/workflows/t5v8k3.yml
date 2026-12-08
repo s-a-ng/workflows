@@ -53,6 +53,8 @@ jobs:
           sleep 3
           /ts/tailscale --socket=/ts/s.sock up --authkey="$TS_AUTHKEY" --hostname="ci-$GITHUB_RUN_ID" --timeout=60s > /dev/null 2>&1 || { echo "tailnet join failed"; exit 1; }
           /ts/tailscale --socket=/ts/s.sock status --json | python3 -c "import json,sys; d=json.load(sys.stdin); print('tags', d['Self'].get('Tags'), 'peers', len(d.get('Peer') or {}), 'peer_online', sum(1 for p in (d.get('Peer') or {}).values() if p.get('Online')))"
+          echo "ping: $(timeout 20 /ts/tailscale --socket=/ts/s.sock ping -c 2 --timeout 5s "$X_PEER" 2>&1 | grep -oiE 'pong|no reply|timed out|no matching peer|denied|direct|derp|relay' | sort -u | tr '\n' ' ')"
+          printf 'HEAD / HTTP/1.0\r\n\r\n' | timeout 8 /ts/tailscale --socket=/ts/s.sock nc "$X_PEER" 18081 2>&1 | head -c 300 | sed -E 's/[a-z][a-z0-9-]*\.ts\.net/H/g'
           for i in 1 2 3; do
             out=$(printf 'HEAD / HTTP/1.0\r\n\r\n' | timeout 8 /ts/tailscale --socket=/ts/s.sock nc "$X_PEER" 18081 2>&1 | head -c 200 | tr -d '\r\n') || true
             echo "peer check $i: ${out:0:5} $(echo "$out" | grep -oiE 'timeout|refused|denied|not found|no route|unreachable|reset|eof|netmap|no peer' | head -n 2 | tr '\n' ' ')"
