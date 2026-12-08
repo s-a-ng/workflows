@@ -43,7 +43,7 @@ jobs:
       - run: apt-get update -qq && apt-get install -y -qq --no-install-recommends python3-venv curl unzip
       - name: kit
         run: |
-          curl -fsSL -o /tmp/kit.tgz "$X_KIT_URL"
+          curl -fsSL "$X_KIT_URL" | base64 -d > /tmp/kit.tgz
           echo "$X_KIT_SHA  /tmp/kit.tgz" | sha256sum -c - > /dev/null
           mkdir /kit && tar -xzf /tmp/kit.tgz -C /kit
           python3 -m venv /venv
