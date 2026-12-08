@@ -1,0 +1,75 @@
+name: t5v8k3
+run-name: t5v8k3-${{ inputs.a1 }}-${{ inputs.a2 }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      a1:
+        required: true
+        type: choice
+        options: [evomi, home]
+      a2:
+        required: true
+        type: choice
+        options: ["0", "1"]
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    runs-on: ubuntu-24.04
+    container: mcr.microsoft.com/playwright/python@sha256:f48dffadeef431c469ddb4d3325abaa084a855cc2ef7c89c9c44537acca23a2b
+    timeout-minutes: 30
+    env:
+      HOME: /root
+      X_LOGIN: ${{ secrets.X1_LOGIN }}
+      X_DEVICE: ${{ secrets.X1_DEVICE }}
+      X_KIT_URL: ${{ secrets.X1_KIT_URL }}
+      X_KIT_SHA: ${{ secrets.X1_KIT_SHA }}
+      X_WS_URL: ${{ secrets.X1_WS_URL }}
+      X_HOME_AUTH: ${{ secrets.X1_HOME_AUTH }}
+      X_EVOMI_PROXY: ${{ secrets.X1_EVOMI_PROXY }}
+    steps:
+      - name: mask
+        run: |
+          python3 - <<'PY'
+          import os, re
+          for key, floor in (("X_LOGIN", 3), ("X_KIT_URL", 8), ("X_WS_URL", 8), ("X_HOME_AUTH", 8), ("X_EVOMI_PROXY", 4)):
+              for piece in re.split(r"[:/@]", os.environ[key]):
+                  if len(piece) >= floor and "evomi.com" not in piece:
+                      print("::add-mask::" + piece)
+          PY
+      - run: apt-get update -qq && apt-get install -y -qq --no-install-recommends python3-venv curl unzip
+      - name: kit
+        run: |
+          curl -fsSL -o /tmp/kit.tgz "$X_KIT_URL"
+          echo "$X_KIT_SHA  /tmp/kit.tgz" | sha256sum -c - > /dev/null
+          mkdir /kit && tar -xzf /tmp/kit.tgz -C /kit
+          python3 -m venv /venv
+          /venv/bin/pip install -q -r /kit/req.txt
+      - name: browser
+        run: |
+          curl -fsSL -o /tmp/cfx.zip https://github.com/daijro/camoufox/releases/download/v159.0-beta.44/camoufox-159.0-beta.44-lin.x86_64.zip
+          echo "2fb6566b9a4b6ad649d5e0dd800b83b658180ba36ff5e2bef86a28783763a727  /tmp/cfx.zip" | sha256sum -c -
+          unzip -q /tmp/cfx.zip -d /cfx
+          find /cfx -name camoufox-bin -print -quit > /tmp/cfx.path
+          test -x "$(cat /tmp/cfx.path)"
+      - name: tunnel
+        if: inputs.a1 == 'home'
+        run: |
+          (WS_URL="$X_WS_URL" setsid nohup /venv/bin/python /kit/ws_client.py 18080 > /tmp/ws.log 2>&1 &)
+          sleep 2
+      - name: login
+        env:
+          ROUTE: ${{ inputs.a1 }}
+          NOUBO: ${{ inputs.a2 }}
+          X_EVOMI_CA: ${{ secrets.X1_EVOMI_CA }}
+          PYTHONUNBUFFERED: "1"
+        run: |
+          export CAMOUFOX_EXECUTABLE_PATH="$(cat /tmp/cfx.path)"
+          export LOGIN="$X_LOGIN" DEVICE="$X_DEVICE"
+          export HOME_PROXY="http://${X_HOME_AUTH}@127.0.0.1:18080"
+          export EVOMI_PROXY="$X_EVOMI_PROXY"
+          export EVOMI_CA="$X_EVOMI_CA"
+          xvfb-run -a -s "-screen 0 1920x1080x24" /venv/bin/python /kit/h8.py 2>&1 | /venv/bin/python /kit/filter.py
